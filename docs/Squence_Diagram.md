@@ -191,12 +191,14 @@ sequenceDiagram
     actor KH as Khách hàng
     participant UI as PaymentForm
     participant PC as PaymentController
-    participant B as Booking
-    participant PG as PaymentGatewayAdapter
-    participant TT as ThanhToan
-    participant E as EventDispatcher
-    participant N as INotificationService
+    participant B as IBookingService
     participant P as IPaymentService
+    participant TT as ThanhToan
+    participant PG as PaymentGatewayAdapter
+    participant E as EventDispatcher
+    participant BH as BookingPaymentEventHandler
+    participant BE as Booking
+    participant N as INotificationService
 
     KH->>UI: Mở trang thanh toán
     activate UI
@@ -204,7 +206,7 @@ sequenceDiagram
     activate PC
     PC->>B: getBooking(bookingId)
     activate B
-    B-->>PC: Thông tin booking
+    B-->>PC: Thông tin Booking
     deactivate B
     PC-->>UI: Booking và số tiền cần thanh toán
     deactivate PC
@@ -212,73 +214,88 @@ sequenceDiagram
 
     KH->>UI: Xác nhận thanh toán
     activate UI
-    UI->>PC: processPayment(bookingId, paymentMethod)
+    UI->>PC: processPayment(bookingId, amount, method)
     activate PC
+    PC->>P: processPayment(bookingId, amount, method)
+    activate P
 
-    PC->>B: Kiểm tra trạng thái và hạn giữ chỗ
+    P->>B: getBooking(bookingId)
     activate B
+    B-->>P: Thông tin Booking và trạng thái
+    deactivate B
 
-    alt Booking không còn hợp lệ hoặc hết hạn
-        B-->>PC: BookingInvalid
+    alt Booking không hợp lệ hoặc đã hết hạn
+        P-->>PC: PaymentRejected
         PC-->>UI: PaymentRejected
-        UI-->>KH: Thông báo booking không thể thanh toán
-    else Booking còn hạn và đang chờ thanh toán
-        B-->>PC: BookingValid
-        deactivate B
+        UI-->>KH: Thông báo Booking không thể thanh toán
 
-        PC->>TT: createPaymentRecord(bookingId, amount)
+    else Booking còn hạn và đang chờ thanh toán
+        P->>TT: createPaymentRecord(bookingId, amount)
         activate TT
-        TT-->>PC: Giao dịch Chờ xử lý
+        TT-->>P: Giao dịch Chờ xử lý
         deactivate TT
 
-        Note over PC,PG: Demo: Adapter mô phỏng kết quả thanh toán,<br/>không kết nối cổng thật và không xử lý tiền thật.
-        PC->>PG: processPayment(amount, paymentMethod)
+        Note over P,PG: Demo: Adapter mô phỏng kết quả thanh toán,<br/>không kết nối cổng thật và không xử lý tiền thật.
+        P->>PG: sendPaymentRequest(amount, method)
         activate PG
-        PG-->>PC: paymentResult, gatewayTransactionId
+        PG-->>P: paymentResult, gatewayTransactionId
         deactivate PG
 
         alt Thanh toán thành công
-            PC->>TT: updateStatus(Thành công)
+            P->>TT: markSucceeded(gatewayTransactionId)
             activate TT
+            TT-->>P: StatusUpdated
             deactivate TT
 
-            PC->>E: publish(PaymentSucceeded)
+            P->>E: publish(PaymentSucceeded)
             activate E
-            E->>B: Kiểm tra trạng thái Booking
-            activate B
+            E->>BH: handle(PaymentSucceeded)
+            activate BH
+            BH->>BE: getBooking(bookingId)
+            activate BE
+            BE-->>BH: Trạng thái Booking
 
             alt Booking còn hợp lệ
-                B->>B: Chuyển trạng thái Đã xác nhận
-                E->>N: send(userId, noiDung)
+                BH->>BE: Chuyển trạng thái Đã xác nhận
+                BE-->>BH: BookingConfirmed
+
+                BH->>N: send(userId, noiDung)
                 activate N
-                N-->>E: NotificationResult
+                N-->>BH: NotificationResult
                 deactivate N
 
+                BH-->>E: BookingConfirmed
+
             else Booking đã hết hạn hoặc bị hủy
-                Note over E,B: Không xác nhận Booking
-                E->>P: processRefund(paymentId, 100% số tiền đã thanh toán)
-                activate P
-                Note over P: Kích hoạt UC06 - Hoàn tiền
-                P-->>E: RefundResult
-                deactivate P
+                Note over BH,BE: Không xác nhận Booking
+                deactivate BE
+                BH->>P: processRefund(bookingId, amount)
+                Note over BH,P: Kích hoạt UC06 - Hoàn tiền 100%
+                P-->>BH: RefundResult
+                BH-->>E: BookingNotConfirmed
             end
 
-            deactivate B
+            deactivate BH
+            E-->>P: EventHandled
             deactivate E
 
-            PC-->>UI: PaymentSuccess
-            UI-->>KH: Hiển thị kết quả xử lý thanh toán
+            P-->>PC: PaymentProcessed
+            PC-->>UI: PaymentProcessed
+            UI-->>KH: Hiển thị kết quả giao dịch và trạng thái Booking
 
         else Thanh toán thất bại
-            PC->>TT: updateStatus(Thất bại)
+            P->>TT: markFailed()
             activate TT
+            TT-->>P: StatusUpdated
             deactivate TT
 
+            P-->>PC: PaymentFailed
             PC-->>UI: PaymentFailed
             UI-->>KH: Hiển thị thanh toán thất bại
         end
     end
 
+    deactivate P
     deactivate PC
     deactivate UI
 ```
@@ -291,83 +308,64 @@ sequenceDiagram
     participant UI as CancelBookingDialog
     participant CC as CancelBookingController
     participant B as Booking
-    participant LKH as LichKhoiHanh
-    participant T as ThanhToan
     participant O as IOperationService
     participant P as IPaymentService
     participant N as INotificationService
 
     alt Khách hàng tự hủy
-        KH->>UI: Chọn booking và yêu cầu hủy
+        KH->>UI: Chọn Booking và yêu cầu hủy
         activate UI
         UI->>CC: cancelBooking(bookingId, reason, userId)
         activate CC
     else Nhân viên điều hành hủy theo yêu cầu
-        NV->>UI: Chọn booking và yêu cầu hủy
+        NV->>UI: Chọn Booking và yêu cầu hủy
+        activate UI
         UI->>CC: cancelBooking(bookingId, reason, userId)
+        activate CC
     end
 
     CC->>B: getBooking(bookingId)
     activate B
-    B-->>CC: Thông tin booking và chủ booking
+    B-->>CC: Thông tin Booking và chủ Booking
     deactivate B
 
-    CC->>CC: Kiểm tra quyền và trạng thái booking
-    activate CC
-    deactivate CC
+    CC->>CC: Kiểm tra quyền và trạng thái Booking
 
-    CC->>LKH: getDepartureDate(departureId)
-    activate LKH
-    LKH-->>CC: Ngày khởi hành
-    deactivate LKH
+    CC->>O: getDeparture(departureId)
+    activate O
+    O-->>CC: Ngày khởi hành và trạng thái lịch
+    deactivate O
 
     alt Booking không hợp lệ hoặc lịch đã khởi hành
         CC-->>UI: CancellationRejected
         UI-->>KH: Thông báo không thể hủy
+
     else Booking được phép hủy
         CC->>CC: Tính số ngày còn lại và tiền hoàn (BR03)
-        activate CC
-        deactivate CC
         Note over CC: >= 7 ngày: 100%<br/>3-6 ngày: 50%<br/>< 3 ngày: 0%
 
         CC-->>UI: Hiển thị số tiền hoàn dự kiến
-        deactivate CC
         UI-->>KH: Yêu cầu xác nhận hủy
-        deactivate UI
 
         KH->>UI: Xác nhận hủy
-        activate UI
         UI->>CC: confirmCancellation()
-        activate CC
 
         CC->>B: Chuyển trạng thái Đã hủy
         activate B
+        B-->>CC: BookingCancelled
         deactivate B
 
         CC->>O: releaseSeats(departureId, seatCount)
         activate O
-        O->>LKH: Giảm số chỗ đã đặt
-        activate LKH
-        LKH-->>O: SeatsReleased
-        deactivate LKH
         O-->>CC: ReleaseSucceeded
         deactivate O
 
-        alt Booking đã thanh toán và tiền hoàn > 0
-            CC->>T: Kiểm tra giao dịch thanh toán thành công
-            activate T
-            T-->>CC: Giao dịch gốc
-            deactivate T
-
-            CC->>P: processRefund(transactionId, amount)
+        opt Tiền hoàn > 0
+            CC->>P: processRefund(bookingId, amount)
             activate P
-            Note over P: Kích hoạt UC06 - Hoàn tiền
+            Note over CC,P: PaymentSubsystem kiểm tra giao dịch thanh toán gốc<br/>và điều kiện hoàn tiền theo UC06.
             P-->>CC: RefundResult
             deactivate P
-        else Chưa thanh toán hoặc tiền hoàn = 0
-            CC->>CC: Bỏ qua hoàn tiền
-            activate CC
-            deactivate CC
         end
 
         CC->>N: send(userId, thông báo hủy)
@@ -389,58 +387,75 @@ sequenceDiagram
     participant CC as CancelBookingController
     participant TC as TourManagementController
     participant PC as PaymentController
+    participant E as EventDispatcher
+    participant BH as BookingDepartureEventHandler
+    participant P as IPaymentService
     participant RC as RefundController
     participant T as ThanhToan
-    participant B as Booking
     participant PG as PaymentGatewayAdapter
-    participant E as EventDispatcher
     participant N as INotificationService
 
     alt UC05 - Hủy đặt tour
-        Note over CC,RC: Booking đã thanh toán và tiền hoàn > 0
-        CC->>RC: processRefund(bookingId, amount)
+        Note over CC,P: Booking đã thanh toán và tiền hoàn > 0
+        CC->>P: processRefund(bookingId, amount)
+        activate P
+        P-->>CC: RefundAccepted
+        deactivate P
 
     else UC07 - Hủy lịch khởi hành
-        Note over TC,RC: Hoàn 100% cho Booking đã thanh toán
-        TC->>RC: processRefund(bookingId, amount)
+        TC->>E: publish(DepartureCancelled)
+        activate E
+        E->>BH: handle(DepartureCancelled)
+        activate BH
+        Note over BH: Xử lý các Booking liên quan<br/>và yêu cầu hoàn 100% cho Booking đã thanh toán
+        BH->>P: processRefund(bookingId, amount)
+        activate P
+        P-->>BH: RefundAccepted
+        deactivate P
+        deactivate BH
+        deactivate E
 
     else UC04 - Thanh toán thành công sau khi Booking hết hạn
-        Note over PC,RC: Hoàn 100% số tiền đã thanh toán
-        PC->>RC: processRefund(bookingId, amount)
+        Note over PC,P: Hoàn 100% số tiền đã thanh toán
+        PC->>P: processRefund(bookingId, amount)
+        activate P
+        P-->>PC: RefundAccepted
+        deactivate P
     end
 
+    P->>RC: Xử lý yêu cầu hoàn tiền
     activate RC
 
     RC->>T: findOriginalPayment(bookingId)
     activate T
-    T-->>RC: Giao dịch thanh toán gốc
+    T-->>RC: Giao dịch thanh toán gốc và gatewayTransactionId
     deactivate T
 
-    RC->>B: Kiểm tra Booking đã hoàn tiền chưa
-    activate B
-    B-->>RC: Trạng thái Booking
-    deactivate B
+    RC->>T: Kiểm tra các giao dịch hoàn tiền của Booking
+    activate T
+    T-->>RC: Trạng thái và tổng số tiền đã hoàn
+    deactivate T
 
-    RC->>RC: Kiểm tra số tiền hoàn không vượt số tiền đã trả
+    RC->>RC: Kiểm tra giao dịch gốc và số tiền còn được hoàn
 
-    alt Không có giao dịch gốc hoặc đã hoàn tiền
-        RC-->>CC: RefundRejected
+    alt Không có giao dịch gốc hợp lệ hoặc đã hoàn đủ
+        RC-->>P: RefundRejected
 
     else Giao dịch hợp lệ
-        RC->>T: createRefundRecord(amount, originalGatewayTransactionId)
+        RC->>T: createRefundRecord(bookingId, amount)
         activate T
-        Note over T: Loại giao dịch = Hoàn tiền<br/>Trạng thái = Chờ xử lý
+        Note over T: Loại giao dịch = Hoàn tiền<br/>ma_giao_dich_ctt = NULL<br/>Trạng thái = Chờ xử lý
         T-->>RC: RefundRecordCreated
         deactivate T
 
-        RC->>PG: processRefund(originalGatewayTransactionId, amount)
+        RC->>PG: sendRefundRequest(originalGatewayTransactionId, amount)
         activate PG
         Note over RC,PG: Adapter mô phỏng kết quả hoàn tiền,<br/>không chuyển tiền thật
-        PG-->>RC: RefundResult
+        PG-->>RC: refundResult, refundGatewayTransactionId
         deactivate PG
 
         alt Hoàn tiền thành công
-            RC->>T: updateStatus(Thành công)
+            RC->>T: markSucceeded(refundGatewayTransactionId)
             activate T
             T-->>RC: StatusUpdated
             deactivate T
@@ -453,20 +468,20 @@ sequenceDiagram
             deactivate N
             deactivate E
 
-            RC-->>CC: RefundSucceeded
+            RC-->>P: RefundSucceeded
 
         else Cổng thanh toán từ chối
-            RC->>T: updateStatus(Thất bại)
+            RC->>T: markFailed()
             activate T
             T-->>RC: StatusUpdated
             deactivate T
 
-            RC-->>CC: RefundFailed
+            RC-->>P: RefundFailed
             Note over RC: Thông báo để Nhân viên điều hành xử lý
 
         else Không nhận được kết quả
             Note over RC,T: Giữ trạng thái Chờ xử lý
-            RC-->>CC: RefundPending
+            RC-->>P: RefundPending
             Note over RC: Tra cứu lại trạng thái giao dịch<br/>trước khi quyết định thử lại
         end
     end
