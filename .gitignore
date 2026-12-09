@@ -1,2 +1,7 @@
 docs/report/
+docs/frontend_design
+docs/final_report
 */.DS_Store
+**/.env
+**/.env.*
+!**/.env.example

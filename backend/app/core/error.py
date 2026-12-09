@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.logging import get_logger
 
@@ -78,6 +79,20 @@ class ExternalServiceError(AppError):
 # REGISTER FUNCTION
 # ==========================================================================
 def register_exception_handlers(app: FastAPI) -> None:
+    @app.exception_handler(SQLAlchemyError)
+    async def database_error_handler(request: Request, exc: SQLAlchemyError) -> JSONResponse:
+        logger.exception("Database error on %s %s", request.method, request.url.path)
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": {
+                    "code": "DATABASE_UNAVAILABLE",
+                    "message": "The relational database is unavailable. Check DATABASE_URL and Supabase database connectivity.",
+                    "details": None,
+                }
+            },
+        )
+
     @app.exception_handler(AppError)
     async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
         if exc.status_code >= 500:

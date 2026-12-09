@@ -8,6 +8,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.endpoint.v1.bookings import router as bookings_router
+from app.api.endpoint.v1.tours import router as tours_router
 from app.core.config import settings
 from app.core.error import register_exception_handlers
 from app.core.logging import get_logger, setup_logging
@@ -48,6 +50,8 @@ def create_app() -> FastAPI:
 
     # Error Register
     register_exception_handlers(app)
+    app.include_router(tours_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(bookings_router, prefix=settings.API_V1_PREFIX)
 
     @app.get("/health", tags=["Health"])
     async def heath() -> dict[str, str]:
