@@ -46,3 +46,15 @@ export interface BookingListItem extends BookingResponse {
   ngay_khoi_hanh: string
   so_cho_con_lai: number
 }
+
+export interface PaymentResponse {
+  ma_tt: number
+  ma_booking: number
+  thoi_diem_giao_dich: string
+  so_tien: number | string
+  phuong_thuc: string
+  loai_giao_dich: string
+  ma_giao_dich_ctt: string | null
+  trang_thai: string
+  demo: boolean
+}

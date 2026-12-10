@@ -5,13 +5,27 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.auth import get_current_customer
+from app.api.auth import get_current_customer, get_current_local_user
 from app.db import get_session
-from app.models.entities import Booking, Departure, Tour, User
-from app.schemas.booking import BookingListItem, BookingResponse
+from app.models.entities import Booking, Departure, Payment, Tour, User
+from app.schemas.booking import BookingListItem, BookingResponse, PaymentCreate, PaymentResponse
 from app.schemas.customer import BookingCreate
 
 router = APIRouter(prefix="/bookings", tags=["Bookings"])
+
+
+def _payment_view(payment: Payment) -> dict:
+    return {
+        "ma_tt": payment.ma_tt,
+        "ma_booking": payment.ma_booking,
+        "thoi_diem_giao_dich": payment.thoi_diem_giao_dich,
+        "so_tien": payment.so_tien,
+        "phuong_thuc": payment.phuong_thuc,
+        "loai_giao_dich": payment.loai_giao_dich,
+        "ma_giao_dich_ctt": payment.ma_giao_dich_ctt,
+        "trang_thai": payment.trang_thai,
+        "demo": True,
+    }
 
 
 def _booking_view(booking: Booking, departure: Departure, tour: Tour) -> dict:
@@ -27,14 +41,16 @@ def _booking_view(booking: Booking, departure: Departure, tour: Tour) -> dict:
         "han_giu_cho": expiry,
         "ten_tour": tour.ten_tour,
         "diem_den": tour.diem_den,
-        "ngay_khoi_hanh": datetime.combine(departure.ngay_khoi_hanh, datetime.min.time(), tzinfo=timezone.utc),
+        "ngay_khoi_hanh": datetime.combine(
+            departure.ngay_khoi_hanh, datetime.min.time(), tzinfo=timezone.utc
+        ),
         "so_cho_con_lai": departure.so_cho_toi_da - departure.so_cho_da_dat,
     }
 
 
 @router.get("/me", response_model=list[BookingListItem])
 async def list_my_bookings(
-    customer: User = Depends(get_current_customer),
+    customer: User = Depends(get_current_local_user),
     session: AsyncSession = Depends(get_session),
 ):
     rows = await session.execute(
@@ -44,13 +60,16 @@ async def list_my_bookings(
         .where(Booking.ma_nd == customer.ma_nd)
         .order_by(Booking.thoi_diem_dat.desc())
     )
-    return [_booking_view(booking, departure, tour) for booking, departure, tour in rows.all()]
+    return [
+        _booking_view(booking, departure, tour)
+        for booking, departure, tour in rows.all()
+    ]
 
 
 @router.get("/{booking_id}", response_model=BookingListItem)
 async def get_my_booking(
     booking_id: int,
-    customer: User = Depends(get_current_customer),
+    customer: User = Depends(get_current_local_user),
     session: AsyncSession = Depends(get_session),
 ):
     row = await session.execute(
@@ -63,6 +82,82 @@ async def get_my_booking(
     if result is None:
         raise HTTPException(404, "Booking not found")
     return _booking_view(*result)
+
+
+@router.get("/{booking_id}/payments", response_model=list[PaymentResponse])
+async def list_my_payments(
+    booking_id: int,
+    customer: User = Depends(get_current_customer),
+    session: AsyncSession = Depends(get_session),
+):
+    booking = await session.scalar(
+        select(Booking).where(
+            Booking.ma_booking == booking_id, Booking.ma_nd == customer.ma_nd
+        )
+    )
+    if booking is None:
+        raise HTTPException(404, "Booking not found")
+    payments = await session.scalars(
+        select(Payment)
+        .where(Payment.ma_booking == booking_id)
+        .order_by(Payment.thoi_diem_giao_dich.desc())
+    )
+    return [_payment_view(payment) for payment in payments.all()]
+
+
+@router.post("/{booking_id}/payments", response_model=PaymentResponse)
+async def pay_my_booking(
+    booking_id: int,
+    body: PaymentCreate,
+    customer: User = Depends(get_current_customer),
+    session: AsyncSession = Depends(get_session),
+):
+    """Complete the configured demo payment without contacting a provider."""
+    now = datetime.now(timezone.utc)
+    try:
+        booking = await session.scalar(
+            select(Booking)
+            .where(Booking.ma_booking == booking_id, Booking.ma_nd == customer.ma_nd)
+            .with_for_update()
+        )
+        if booking is None:
+            raise HTTPException(404, "Booking not found")
+        existing = await session.scalar(
+            select(Payment)
+            .where(
+                Payment.ma_booking == booking_id,
+                Payment.loai_giao_dich == "Thanh toán",
+                Payment.trang_thai == "Thành công",
+            )
+            .order_by(Payment.ma_tt.desc())
+        )
+        if existing is not None:
+            return _payment_view(existing)
+        if booking.trang_thai != "Chờ thanh toán":
+            raise HTTPException(409, "Booking is not awaiting payment")
+        if booking.thoi_diem_dat + timedelta(minutes=15) <= now:
+            raise HTTPException(409, "Booking hold has expired")
+        payment = Payment(
+            ma_booking=booking.ma_booking,
+            thoi_diem_giao_dich=now,
+            so_tien=booking.tong_tien,
+            phuong_thuc=body.phuong_thuc,
+            loai_giao_dich="Thanh toán",
+            ma_giao_dich_ctt=f"DEMO-{booking.ma_booking}-{int(now.timestamp())}",
+            trang_thai="Thành công",
+        )
+        session.add(payment)
+        booking.trang_thai = "Đã xác nhận"
+        await session.flush()
+        await session.commit()
+        await session.refresh(payment)
+        return _payment_view(payment)
+    except HTTPException:
+        await session.rollback()
+        raise
+    except Exception:
+        await session.rollback()
+        raise
 
 
 def child_fare(adult_fare: Decimal) -> Decimal:

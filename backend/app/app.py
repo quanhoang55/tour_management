@@ -10,6 +10,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.endpoint.v1.bookings import router as bookings_router
 from app.api.endpoint.v1.tours import router as tours_router
+from app.api.endpoint.v1.admin import ops as ops_router
+from app.api.endpoint.v1.guide import router as guide_router
+from app.api.endpoint.v1.management import router as management_router
+from app.api.endpoint.v1.admin_auth import router as admin_auth_router
 from app.core.config import settings
 from app.core.error import register_exception_handlers
 from app.core.logging import get_logger, setup_logging
@@ -52,6 +56,10 @@ def create_app() -> FastAPI:
     register_exception_handlers(app)
     app.include_router(tours_router, prefix=settings.API_V1_PREFIX)
     app.include_router(bookings_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(ops_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(guide_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(management_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(admin_auth_router, prefix=settings.API_V1_PREFIX)
 
     @app.get("/health", tags=["Health"])
     async def heath() -> dict[str, str]:

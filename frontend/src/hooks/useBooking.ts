@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { createBooking, getMyBookings } from "../api/bookings";
+import { createBooking, getMyBookings, payBooking } from "../api/bookings";
 import { useAuth } from "./useAuth";
 
 export function useCreateBooking() {
@@ -8,5 +8,10 @@ export function useCreateBooking() {
 
 export function useMyBookings() {
   const { session } = useAuth();
-  return useQuery({ queryKey: ["bookings", "me"], queryFn: getMyBookings, enabled: Boolean(session) });
+  const hasAdminSession = Boolean(localStorage.getItem("fieldwork_admin_token"));
+  return useQuery({ queryKey: ["bookings", "me", hasAdminSession ? "admin" : "customer"], queryFn: getMyBookings, enabled: Boolean(session || hasAdminSession) });
+}
+
+export function usePayBooking() {
+  return useMutation({ mutationFn: payBooking });
 }

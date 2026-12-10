@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from pydantic import ValidationError
 
+from app.schemas.booking import PaymentCreate
 from app.schemas.customer import BookingCreate, DepartureAvailability, ProfileUpdate, TourSummary
 
 
@@ -30,6 +31,15 @@ class CustomerDTOTests(unittest.TestCase):
         vi_do=Decimal("21.0285"), kinh_do=Decimal("105.8542"),
         so_ngay=2, gia_nguoi_lon=Decimal("1000000"))
     self.assertEqual(item.gia_nguoi_lon, Decimal("1000000"))
+
+  def test_demo_payment_accepts_only_supported_method(self):
+    self.assertEqual(PaymentCreate().phuong_thuc, "Chuyển khoản")
+    with self.assertRaises(ValidationError):
+        PaymentCreate(phuong_thuc="VNPay")
+
+  def test_demo_payment_forbids_client_amount_and_status(self):
+    with self.assertRaises(ValidationError):
+        PaymentCreate(so_tien=1000, trang_thai="Thành công")
 
 
 if __name__ == "__main__":

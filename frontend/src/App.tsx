@@ -6,6 +6,7 @@ import { TourDetailPage } from "./pages/TourDetailPage";
 import { BookingPage } from "./pages/BookingPage";
 import { AuthProvider } from "./hooks/AuthProvider";
 import { DashboardPage } from "./pages/DashboardPage";
+import { AdminPage } from "./pages/AdminPage";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import "./App.css";
 
@@ -25,6 +26,7 @@ export default function App() {
             <Route path="/tours/:tourId" element={<TourDetailPage />} />
             <Route path="/bookings/new" element={<BookingPage />} />
             <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/admin" element={<AdminPage />} />
             </Routes>
             </AppShell>
           </AppErrorBoundary>

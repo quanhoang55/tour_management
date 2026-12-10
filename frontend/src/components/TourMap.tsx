@@ -23,7 +23,11 @@ export function TourMap({ tour }: { tour: Pick<Tour, "ten_tour" | "diem_den" | "
     });
     const markerElement = document.createElement("div");
     markerElement.className = "fieldwork-marker";
-    const popup = new maptilersdk.Popup({ offset: 18 }).setHTML(`<strong>${tour.ten_tour}</strong><br />${tour.diem_den}`);
+    const popupContent = document.createElement("div");
+    const title = document.createElement("strong");
+    title.textContent = tour.ten_tour;
+    popupContent.append(title, document.createElement("br"), document.createTextNode(tour.diem_den));
+    const popup = new maptilersdk.Popup({ offset: 18 }).setDOMContent(popupContent);
     new maptilersdk.Marker({ element: markerElement }).setLngLat(position).setPopup(popup).addTo(map);
     return () => map.remove();
   }, [latitude, longitude, tour.diem_den, tour.ten_tour]);

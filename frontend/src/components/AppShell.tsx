@@ -1,8 +1,10 @@
-import { Link, NavLink } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const location = useLocation();
   const { session, signIn, signOut } = useAuth();
+  if (location.pathname.startsWith("/admin")) return <>{children}</>;
   return (
     <div className="app-shell">
       <header className="topbar">

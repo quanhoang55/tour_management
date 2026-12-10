@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     )
     SUPABASE_JWT_AUDIENCE: str = "authenticated"
     SUPABASE_SECRET_KEY: str = ""
+    ADMIN_JWT_SECRET: str = ""
 
     # ---------------------- AUTH DEVELOPMENT MODE ----------------------
     AUTH_DEV_BYPASS: bool = True
